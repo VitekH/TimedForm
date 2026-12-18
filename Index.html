@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maturitní práce - čtenářské porozumění</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <main id="app" class="app-shell">
+    <section v-if="stage === 'welcome'" class="card intro-card">
+      <p>Dobrý den,<br/><br/>jsem studentkou čtvrtého ročníku Gymnázia Jana Keplera a píšu maturitní práci v rámci předmětu Humanitní studia. Cílem výzkumu je ověřit čtenářské porozumění textu u rodilých mluvčí českého jazyka. Dotazník Vám zabere maximálně 10 minut a je zcela anonymní. Data budou použita výhradně pro účely mé maturitní práce.<br/><br/>
+      Děkuji za Váš čas a upřímné odpovědi.<br/>
+      Františka Zikánová
+      </p>
+      <div class="actions"><button class="button button-primary" @click="stage = 'instructions'">Pokračovat</button></div>
+    </section>
+
+    <section v-else-if="stage === 'instructions'" class="card">
+      <h1>Instrukce</h1>
+      <ul class="instruction-list">
+        <li>Postupně uvidíte 30 vět.</li>
+        <li>U každé věty označte, zda Vám zní přirozeně (formou, nikoliv obsahem). Zcela přijatelná věta na Vás působí bezproblémově, nic Vás na ní nezarazilo a mohli byste se s ní docela pravděpodobně setkat v ústním či písemném projevu rodilých mluvčích češtiny. Zcela nepřijatelná věta na Vás oproti tomu působí naprosto rušivě, je velmi divná a rodilí mluvčí češtiny by ji nejspíše nikdy nepoužili, anebo jedině omylem.</li>
+        <li>Na výběr bude z možností <strong>Ano</strong>, <strong>Ne</strong>, <strong>Nedovedu posoudit</strong>.</li>
+        <li>Pokud označíte větu jako nepřirozenou, vypište, prosím, slovo nebo vazbu, které se Vám zdají nepřirozené.</li>
+        <li>Na označení Vaší odpovědi u každé z vět budete mít pouze <strong>10 sekund</strong>.</li>
+        <li>Po vypršení časového limitu bude Vaše odpověď uložena a budete automaticky přesměrováni na další větu.</li>
+        <li>Pokud nevyberete žádnou z možností před vypršením časového limitu, bude otázka uložena bez vybrané odpovědi.</li>
+        <li>V průběhu dotazníku se <strong>nemůžete vracet</strong> k předchozím otázkám.</li>
+        <li>V průběhu dotazníku neobnovujte stránku.</li>
+      </ul>
+      <div class="actions"><button class="button button-primary" @click="stage = 'demographics'">Pokračovat</button></div>
+    </section>
+
+    <section v-else-if="stage === 'demographics'" class="card">
+      <h1>Informace o Vás</h1>
+      <p class="muted">Tyto informace jsou využívány pouze pro účely mé maturitní práce.<br/>Prosím, neuvádějte své jméno.</p>
+      <form class="form" @submit.prevent="createParticipant">
+        <label for="native-language">Rodný jazyk</label>
+        <input id="native-language" v-model.trim="demographics.native_language" type="text" autocomplete="off" placeholder="např. čeština" required>
+
+        <label for="birth-year">Rok narození</label>
+        <input id="birth-year" v-model.number="demographics.birth_year" type="number" min="1900" :max="currentYear" inputmode="numeric" placeholder="např. 2002" required>
+
+        <label for="education-level">Nejvyšší dosažené vzdělání</label>
+        <select id="education-level" v-model="demographics.education_level" required>
+          <option disabled value="">Vyberte z možností:</option>
+          <option value="Primary">Základní</option>
+          <option value="Secondary in progress">Stále studuji střední školu</option>
+          <option value="Secondary without maturita">Střední bez maturity (s výučním listem)</option>
+          <option value="Secondary with maturita">Střední s maturitou</option>
+          <option value="Tertiary">Vysokoškolské</option>
+        </select>
+
+        <p v-if="error" class="error-message" role="alert">{{ error }}</p>
+        <div class="actions"><button class="button button-primary" type="submit" :disabled="loading">{{ loading ? 'Prosím čekejte…' : 'Začít test' }}</button></div>
+      </form>
+    </section>
+
+    <section v-else-if="stage === 'question' && question" class="card question-card">
+      <header class="question-header">
+        <div>
+          <p class="eyebrow">Věta {{ questionIndex + 1 }} z {{ totalQuestions }}</p>
+        </div>
+        <div class="timer" :class="{ 'timer-danger': remaining <= 3 }" aria-live="off">
+          <span class="timer-number">{{ remaining }}</span>
+          <span class="timer-unit">s</span>
+        </div>
+      </header>
+
+      <div class="progress-track" role="progressbar" :aria-valuenow="questionIndex + 1" :aria-valuemin="1" :aria-valuemax="totalQuestions">
+        <div class="progress-fill" :style="{ width: ((questionIndex + 1) / totalQuestions * 100) + '%' }"></div>
+      </div>
+
+      <h1 class="statement">{{ question.text }}</h1>
+
+      <fieldset class="answer-options" >
+        <legend class="visually-hidden">Vyberte odpověď</legend>
+        <label class="option" :class="{ selected: selectedChoice === 'yes' }">
+          <input type="radio" name="answer" value="yes" v-model="selectedChoice">
+          <span class="option-indicator"></span>
+          <span>Ano</span>
+        </label>
+        <label class="option" :class="{ selected: selectedChoice === 'no' }">
+          <input type="radio" name="answer" value="no" v-model="selectedChoice">
+          <span class="option-indicator"></span>
+          <span>Ne</span>
+        </label>
+        <label class="option" :class="{ selected: selectedChoice === 'unsure' }">
+          <input type="radio" name="answer" value="unsure" v-model="selectedChoice">
+          <span class="option-indicator"></span>
+          <span>Nedovedu posoudit</span>
+        </label>
+      </fieldset>
+
+      <div v-if="selectedChoice === 'no'" class="correction-field">
+        <label for="correction">Slovo nebo vazba, která se vám zdá nepřirozená?</label>
+        <textarea id="correction" v-model="correction" rows="3" maxlength="2000" ></textarea>
+      </div>
+
+      <p v-if="error" class="error-message" role="alert">{{ error }}</p>
+    </section>
+
+    <section v-else-if="stage === 'done'" class="card completion-card">
+      <h1>Děkuji Vám za Váš čas!</h1>
+      <p v-if="pendingSaves > 0">Ukládám odpovědi…</p>
+      <p v-else-if="saveError" class="error-message" role="alert">Některé odpovědi se nepodařilo uložit: {{ saveError }}</p>
+      <p v-else>Vaše odpovědi byly uloženy.</p>
+    </section>
+
+    <section v-else class="card loading-card" aria-live="polite">
+      <div class="loader" aria-hidden="true"></div>
+      <p>{{ loadingMessage }}</p>
+      <p v-if="error" class="error-message" role="alert">{{ error }}</p>
+    </section>
+  </main>
+
+  <script>
+    const { createApp } = Vue;
+    const PARTICIPANT_STORAGE_KEY = 'timedFormParticipantId';
+
+    createApp({
+      data() {
+        return {
+          stage: 'welcome',
+          demographics: {
+            native_language: '',
+            birth_year: '',
+            education_level: '',
+          },
+          participantId: '',
+          question: null,
+          questions: [],
+          sessions: [],
+          questionIndex: 0,
+          totalQuestions: 30,
+          selectedChoice: null,
+          correction: '',
+          remaining: 10,
+          deadline: 0,
+          timerId: null,
+          submitting: false,
+          transitioning: false,
+          pendingSaves: 0,
+          saveError: '',
+          loading: false,
+          loadingMessage: 'Načítání...',
+          error: '',
+        };
+      },
+      computed: {
+        currentYear() {
+          return new Date().getFullYear();
+        },
+      },
+      methods: {
+        callServer(method, ...args) {
+          return new Promise((resolve, reject) => {
+            google.script.run
+              .withSuccessHandler(resolve)
+              .withFailureHandler(error => reject(new Error(error.message || String(error))))
+              [method](...args);
+          });
+        },
+        async createParticipant() {
+          if (this.loading) return;
+          this.loading = true;
+          this.error = '';
+          this.loadingMessage = 'Připravuji dotazník...';
+          this.stage = 'loading';
+
+          try {
+            // The server assigns the form, returns all 30 questions, and starts
+            // question 1's timer in one request.
+            const result = await this.callServer('createParticipant', this.demographics);
+            this.participantId = result.participantId;
+            localStorage.setItem(PARTICIPANT_STORAGE_KEY, this.participantId);
+
+            this.questions = result.questions || [];
+            this.sessions = result.sessions || [result.session];
+            this.totalQuestions = this.questions.length || 30;
+            this.activateQuestion(0, result.session || this.sessions[0]);
+          } catch (error) {
+            this.error = error.message;
+            this.stage = 'demographics';
+          } finally {
+            this.loading = false;
+          }
+        },
+
+        async resumeIfPossible() {
+          const savedParticipantId = localStorage.getItem(PARTICIPANT_STORAGE_KEY);
+          if (!savedParticipantId) return;
+
+          this.participantId = savedParticipantId;
+          this.stage = 'loading';
+          try {
+            await this.loadProgress();
+          } catch (error) {
+            localStorage.removeItem(PARTICIPANT_STORAGE_KEY);
+            this.participantId = '';
+            this.stage = 'welcome';
+          }
+        },
+        async loadProgress() {
+          this.loadingMessage = 'Připravuji dotazník...';
+          const progress = await this.callServer('getParticipantProgress', this.participantId);
+          this.totalQuestions = progress.total || 30;
+
+          if (progress.completed) {
+            this.questions = progress.questions || [];
+            this.stage = 'done';
+            return;
+          }
+
+          // All 30 questions are sent once when resuming, not fetched one by one.
+          this.questions = progress.questions || [progress.question];
+          this.sessions = progress.sessions || [];
+          let session = progress.session;
+          if (!session) {
+            session = await this.callServer('startQuestion', this.participantId, progress.question.id);
+            this.sessions[progress.questionIndex] = session;
+          }
+          this.activateQuestion(progress.questionIndex, session);
+        },
+        activateQuestion(index, session) {
+          this.clearTimer();
+          this.questionIndex = index;
+          this.question = this.questions[index];
+          this.selectedChoice = null;
+          this.correction = '';
+          this.error = '';
+
+          this.deadline = new Date(session.deadline).getTime();
+          this.remaining = Math.max(0, Math.ceil((this.deadline - Date.now()) / 1000));
+          this.stage = 'question';
+
+          this.timerId = setInterval(() => this.updateTimer(), 100);
+          this.updateTimer();
+        },
+
+        updateTimer() {
+          if (this.stage !== 'question' || this.transitioning) return;
+          this.remaining = Math.max(0, Math.ceil((this.deadline - Date.now()) / 1000));
+          if (this.remaining <= 0) this.advanceQuestion();
+        },
+
+        advanceQuestion() {
+          if (this.transitioning || this.stage !== 'question') return;
+          this.transitioning = true;
+          this.clearTimer();
+
+          const completedQuestion = this.question;
+          const completedIndex = this.questionIndex;
+          const answer = {
+            choice: this.selectedChoice,
+            correction: this.selectedChoice === 'no' ? this.correction.trim() : '',
+          };
+
+          // Persist the previous answer in the background. Do not wait for
+          // Google Sheets before displaying the next preloaded question.
+          this.saveAnswerInBackground({
+            participantId: this.participantId,
+            questionId: completedQuestion.id,
+            answer: answer,
+          });
+
+          const nextIndex = completedIndex + 1;
+          if (nextIndex >= this.questions.length) {
+            this.stage = 'done';
+            this.question = null;
+          } else {
+            const nextQuestion = this.questions[nextIndex];
+            let nextSession = this.sessions[nextIndex];
+
+            // The complete timeline was created at questionnaire start.
+            // This fallback is only for sessions created by an older deployment.
+            if (!nextSession) {
+              const fallbackDeadline = this.deadline + (nextQuestion.timeLimitSeconds * 1000);
+              nextSession = {
+                startedAt: new Date(this.deadline).toISOString(),
+                deadline: new Date(fallbackDeadline).toISOString(),
+              };
+              this.sessions[nextIndex] = nextSession;
+            }
+            this.activateQuestion(nextIndex, nextSession);
+          }
+
+          this.transitioning = false;
+        },
+
+        async saveAnswerInBackground(payload) {
+          this.pendingSaves += 1;
+          this.saveError = '';
+          const retryDelays = [0, 700, 1600, 3000];
+
+          try {
+            let lastError = null;
+            for (let attempt = 0; attempt < retryDelays.length; attempt++) {
+              if (retryDelays[attempt]) {
+                await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+              }
+              try {
+                await this.callServer('submitAnswer', payload);
+                lastError = null;
+                break;
+              } catch (error) {
+                lastError = error;
+              }
+            }
+            if (lastError) this.saveError = lastError.message || String(lastError);
+          } finally {
+            this.pendingSaves = Math.max(0, this.pendingSaves - 1);
+          }
+        },
+
+        clearTimer() {
+          if (this.timerId) clearInterval(this.timerId);
+          this.timerId = null;
+        },
+      },
+      async mounted() {
+        await this.resumeIfPossible();
+      },
+      beforeUnmount() {
+        this.clearTimer();
+      },
+    }).mount('#app');
+  </script>
+</body>
+</html>
